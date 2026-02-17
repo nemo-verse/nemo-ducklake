@@ -1,0 +1,31 @@
+---
+title: "DuckDB DuckLake"
+execute:
+  echo: false
+---
+
+```{r}
+#| label: pkg_load
+{
+  use("duckdb", "duckdb")
+  use("here", "here")
+  use("glue", "glue")
+  suppressPackageStartupMessages(use("dplyr"))
+  use("tibble", "tibble")
+  use("DBI", c("dbConnect", "dbDisconnect", "dbExecute"))
+  use("fs", "dir_create")
+}
+```
+
+```{r}
+#| label: ducklake_setup
+dir_meta <- here("nogit/duckdb/meta") |> fs::dir_create()
+db <- "nemodb1_meta.ducklake"
+storage_meta <- file.path(dir_meta, db)
+con <- DBI::dbConnect(duckdb(), dbdir = ":memory:", read_only = FALSE)
+dbExecute(con, "INSTALL 'ducklake'")
+dbExecute(con, "LOAD 'ducklake'")
+dbExecute(con, glue("ATTACH 'ducklake:{storage_meta}' AS my_ducklake"))
+dbExecute(con, "USE my_ducklake")
+DBI::dbDisconnect(con)
+```
