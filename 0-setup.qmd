@@ -1,21 +1,29 @@
 ---
 title: "DuckDB DuckLake"
 execute:
-  echo: false
+  echo: true
 ---
 
 ```{r}
 #| label: pkg_load
 {
+  suppressPackageStartupMessages(use("dplyr"))
   use("duckdb", "duckdb")
+  use("tidywigits", "Purple")
+  use("nemo", "list_files_dir")
   use("here", "here")
   use("glue", "glue")
-  suppressPackageStartupMessages(use("dplyr"))
   use("tibble", "tibble")
   use("DBI", c("dbConnect", "dbDisconnect", "dbExecute"))
   use("fs", "dir_create")
+  use("purrr", "map")
 }
 ```
+
+- Create an in-mem duckdb db, install ducklake extension, create ducklake on disk.
+  - `.ducklake`: duckdb database (catalog database)
+  - `.ducklake.wal`: write-ahead log that duckdb uses to manage the metadata
+  - `.ducklake.files`: default data storage location
 
 ```{r}
 #| label: ducklake_setup
@@ -27,5 +35,58 @@ dbExecute(con, "INSTALL 'ducklake'")
 dbExecute(con, "LOAD 'ducklake'")
 dbExecute(con, glue("ATTACH 'ducklake:{storage_meta}' AS my_ducklake"))
 dbExecute(con, "USE my_ducklake")
-DBI::dbDisconnect(con)
+# DBI::dbDisconnect(con)
+#-- show connection in positron
+# options("duckdb.enable_rstudio_connection_pane" = TRUE)
+# con <- connections::connection_open(duckdb::duckdb(), db_file)
+```
+
+- Tidy Purple files from SEQC dilution series
+  - doing with map to use different prid for each `input_id`
+  - keep raw
+
+```{r}
+# seqc 943/944/945
+prids <- c("202509103c7b1a3b", "20250910ff9c3005", "202509106cfb2d3c")
+dir_tw <- here("nogit/tw", prids) |> fs::dir_create() |> purrr::set_names(prids)
+files_tbl <- file.path(
+  "~/s3/project-data-889522050439-ap-southeast-2/byob-icav2",
+  "project-wgs-accreditation/analysis/oncoanalyser-wgts-dna",
+  prids
+) |>
+  purrr::map(\(fp) {
+    fp |> nemo::list_files_dir() |> filter(grepl("purple", .data$bname))
+  }) |>
+  purrr::set_names(prids)
+ppl <- files_tbl |>
+  purrr::imap(\(files, prid) {
+    obj <- tidywigits::Purple$new(files_tbl = files)
+    obj$tidy(keep_raw = TRUE)
+    obj
+    # d <- obj$write(diro = dir_tw[prid], format = "parquet", input_id = prid)
+    # d
+  })
+```
+
+- Write raw to ducklake
+
+```{r}
+x <- ppl |>
+  purrr::map(\(d) {
+    res <- d$tbls |>
+      rowwise() |>
+      mutate(
+        out = list(
+          nemo::nemo_write(
+            d = .data$raw,
+            fpfix = .data$prefix,
+            format = "db",
+            dbconn = con,
+            dbtab = .data$tool_parser
+          )
+        )
+      ) |>
+      ungroup()
+    res
+  })
 ```
