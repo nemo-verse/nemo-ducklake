@@ -14,7 +14,7 @@ execute:
   use("here", "here")
   use("glue", "glue")
   use("tibble", "tibble")
-  use("DBI", c("dbConnect", "dbDisconnect", "dbExecute"))
+  use("DBI", c("dbConnect", "dbDisconnect"))
   use("fs", "dir_create")
   use("purrr", "map")
 }
@@ -31,10 +31,15 @@ dir_meta <- here("nogit/duckdb/meta") |> fs::dir_create()
 db <- "nemodb1_meta.ducklake"
 storage_meta <- file.path(dir_meta, db)
 con <- DBI::dbConnect(duckdb(), dbdir = ":memory:", read_only = FALSE)
-dbExecute(con, "INSTALL 'ducklake'")
-dbExecute(con, "LOAD 'ducklake'")
-dbExecute(con, glue("ATTACH 'ducklake:{storage_meta}' AS my_ducklake"))
-dbExecute(con, "USE my_ducklake")
+ducklake_setup <- glue(
+  "
+  INSTALL ducklake;
+  LOAD ducklake;
+  ATTACH 'ducklake:{storage_meta}' AS my_ducklake;
+  USE my_ducklake;
+  "
+)
+DBI::dbExecute(con, ducklake_setup)
 # DBI::dbDisconnect(con)
 #-- show connection in positron
 # options("duckdb.enable_rstudio_connection_pane" = TRUE)
